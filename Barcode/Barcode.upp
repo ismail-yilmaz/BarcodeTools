@@ -1,0 +1,11 @@
+uses
+	Core;
+
+file
+	Barcode.h,
+	Barcode.cpp,
+	Docs readonly separator,
+	src.tpp,
+	Info readonly separator,
+	Copying;
+

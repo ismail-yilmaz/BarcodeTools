@@ -1,0 +1,14 @@
+description "A desktop GUI application demonstrating live barcode preview, ISBN part builder, theme presets, clipboard integration, and PNG/SVG export.\377";
+
+uses
+	CtrlLib,
+	BarcodeDraw;
+
+file
+	BarcodeGenerator.h,
+	BarcodeGenerator.cpp,
+	BarcodeGenerator.lay;
+
+mainconfig
+	"" = "GUI";
+

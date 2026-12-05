@@ -1,0 +1,12 @@
+description "A headless barcode generator example, using Barcode and BarcodeDraw.\377";
+
+uses
+	Core,
+	BarcodeDraw;
+
+file
+	BarcodeHeadless.cpp;
+
+mainconfig
+	"" = "";
+
