@@ -266,32 +266,36 @@ String SvgColor(Color c)
 	return Format("#%02x%02x%02x", col.GetR(), col.GetG(), col.GetB());
 }
 
-String EscapeXmlText(const String& s)
+String SvgFontFamily(const String& raw)
 {
-	String out;
-	for(int i = 0; i < s.GetCount(); i++) {
-		int c = (byte)s[i];
-		if(c == '&')
-			out << "&amp;";
+	Vector<String> out;
+	bool gen = false;
+
+	for(const String& p : Split(raw, ',')) {
+		String fn = TrimBoth(p);
+		if(fn.GetCount() >= 2 &&
+		   ((fn[0] == '\'' && fn.Last() == '\'') || (fn[0] == '"' && fn.Last() == '"')))
+			fn = TrimBoth(fn.Mid(1, fn.GetCount() - 2));
+
+		fn.Replace("'", "");
+		fn.Replace("\"", "");
+		if(fn.IsEmpty())
+			continue;
+
+		String low = ToLowerAscii(fn);
+		if(findarg(low, "serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui") >= 0) {
+			out.Add(low);
+			gen = true;
+		}
 		else
-		if(c == '<')
-			out << "&lt;";
-		else
-		if(c == '>')
-			out << "&gt;";
-		else
-		if(c == '"')
-			out << "&quot;";
-		else
-		if(c == '\'')
-			out << "&apos;";
-		else
-		if(c >= 32 && c < 127)
-			out.Cat(c);
-		else
-			out.Cat(' ');
+			out.Add("\"" + fn + "\"");
 	}
-	return out;
+
+	if(out.IsEmpty())
+		return "monospace";
+	if(!gen)
+		out.Add("monospace");
+	return Join(out, ", ");
 }
 
 void WriteBarRuns(Stream& out, const Vector<byte>& mod, double xoff, double y, double h, Color ink)
@@ -306,9 +310,13 @@ void WriteBarRuns(Stream& out, const Vector<byte>& mod, double xoff, double y, d
 		int j = i + 1;
 		while(j < mod.GetCount() && mod[j])
 			j++;
-		out << Format(
-			"<rect x=\"%.2f\" y=\"%.2f\" width=\"%d\" height=\"%.2f\" fill=\"%s\"/>\n",
-			xoff + i, y, j - i, h, ~fill);
+		out << XmlTag("rect")
+		       ("x", Format("%.2f", xoff + i))
+		       ("y", Format("%.2f", y))
+		       ("width", j - i)
+		       ("height", Format("%.2f", h))
+		       ("fill", fill)()
+		    << '\n';
 		i = j;
 	}
 }
@@ -626,17 +634,23 @@ bool Barcode::WriteSvg(Stream& out, const Style& style) const
 		pxh = (int)round(msz.cy * m);
 	}
 
-	out << Format("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%d\" height=\"%d\" "
-	              "viewBox=\"0 0 %.2f %.2f\" shape-rendering=\"crispEdges\">\n",
-	              pxw, pxh, msz.cx, msz.cy);
+	out << XmlTag("svg")
+	       ("xmlns", "http://www.w3.org/2000/svg")
+	       ("width", pxw)
+	       ("height", pxh)
+	       ("viewBox", Format("0 0 %.2f %.2f", msz.cx, msz.cy))
+	       ("shape-rendering", "crispEdges").GetBegin()
+	    << '\n';
 
 	if(!style.transparent && !IsNull(style.paper))
-		out << Format("<rect width=\"%.2f\" height=\"%.2f\" fill=\"%s\"/>\n", msz.cx, msz.cy,
-		              ~SvgColor(style.paper));
+		out << XmlTag("rect")
+		       ("width", Format("%.2f", msz.cx))
+		       ("height", Format("%.2f", msz.cy))
+		       ("fill", SvgColor(style.paper))()
+		    << '\n';
 
 	String ink = SvgColor(style.ink);
-	String ff = TrimBoth(style.fontface);
-	String fontface = EscapeXmlText(ff.IsEmpty() ? String("monospace") : ff);
+	String fontface = SvgFontFamily(style.fontface);
 
 	if(symbology == Symbology::Code128) {
 		Vector<byte> bars;
@@ -645,11 +659,16 @@ bool Barcode::WriteSvg(Stream& out, const Style& style) const
 		double barh = 48.0;
 		WriteBarRuns(out, bars, qz, top, barh, style.ink);
 		if(style.showtext) {
-			String txt = EscapeXmlText(code);
-			out << Format(
-				"<text x=\"%.2f\" y=\"%.2f\" font-family=\"%s\" font-size=\"8.0\" "
-				"letter-spacing=\"0.8\" text-anchor=\"middle\" fill=\"%s\">%s</text>\n",
-				msz.cx * 0.5, top + barh + 8.2, ~fontface, ~ink, ~txt);
+			out << XmlTag("text")
+			       ("x", Format("%.2f", msz.cx * 0.5))
+			       ("y", Format("%.2f", top + barh + 8.2))
+			       ("font-family", fontface)
+			       ("font-size", "8.0")
+			       ("letter-spacing", "0.8")
+			       ("text-anchor", "middle")
+			       ("fill", ink)
+			       .Text(code, CHARSET_UTF8)
+			    << '\n';
 		}
 	}
 	else {
@@ -668,26 +687,49 @@ bool Barcode::WriteSvg(Stream& out, const Style& style) const
 		WriteBarRuns(out, guard3, qz + 92, top, guardh, style.ink);
 
 		if(hdr) {
-			out << Format(
-				"<text x=\"%.2f\" y=\"8.20\" font-family=\"%s\" font-size=\"7.2\" "
-				"font-weight=\"bold\" text-anchor=\"middle\" fill=\"%s\">ISBN %s</text>\n",
-				qz + 47.5, ~fontface, ~ink, ~formatted);
+			out << XmlTag("text")
+			       ("x", Format("%.2f", qz + 47.5))
+			       ("y", "8.20")
+			       ("font-family", fontface)
+			       ("font-size", "7.2")
+			       ("font-weight", "bold")
+			       ("text-anchor", "middle")
+			       ("fill", ink)
+			       .Text("ISBN " + formatted, CHARSET_UTF8)
+			    << '\n';
 		}
 
 		if(style.showtext) {
 			double ty = top + barh + 7.2;
-			out << Format(
-				"<text x=\"%.2f\" y=\"%.2f\" font-family=\"%s\" font-size=\"8.2\" "
-				"text-anchor=\"middle\" fill=\"%s\">%c</text>\n",
-				qz - 4.2, ty, ~fontface, ~ink, code[0]);
-			out << Format(
-				"<text x=\"%.2f\" y=\"%.2f\" font-family=\"%s\" font-size=\"8.2\" "
-				"letter-spacing=\"1.1\" text-anchor=\"middle\" fill=\"%s\">%s</text>\n",
-				qz + 24.0, ty, ~fontface, ~ink, ~code.Mid(1, 6));
-			out << Format(
-				"<text x=\"%.2f\" y=\"%.2f\" font-family=\"%s\" font-size=\"8.2\" "
-				"letter-spacing=\"1.1\" text-anchor=\"middle\" fill=\"%s\">%s</text>\n",
-				qz + 71.0, ty, ~fontface, ~ink, ~code.Mid(7, 6));
+			out << XmlTag("text")
+			       ("x", Format("%.2f", qz - 4.2))
+			       ("y", Format("%.2f", ty))
+			       ("font-family", fontface)
+			       ("font-size", "8.2")
+			       ("text-anchor", "middle")
+			       ("fill", ink)
+			       .Text(code.Left(1), CHARSET_UTF8)
+			    << '\n';
+			out << XmlTag("text")
+			       ("x", Format("%.2f", qz + 24.0))
+			       ("y", Format("%.2f", ty))
+			       ("font-family", fontface)
+			       ("font-size", "8.2")
+			       ("letter-spacing", "1.1")
+			       ("text-anchor", "middle")
+			       ("fill", ink)
+			       .Text(code.Mid(1, 6), CHARSET_UTF8)
+			    << '\n';
+			out << XmlTag("text")
+			       ("x", Format("%.2f", qz + 71.0))
+			       ("y", Format("%.2f", ty))
+			       ("font-family", fontface)
+			       ("font-size", "8.2")
+			       ("letter-spacing", "1.1")
+			       ("text-anchor", "middle")
+			       ("fill", ink)
+			       .Text(code.Mid(7, 6), CHARSET_UTF8)
+			    << '\n';
 		}
 
 		if(!addbars.IsEmpty()) {
@@ -696,10 +738,16 @@ bool Barcode::WriteSvg(Stream& out, const Style& style) const
 			double abarh = (top + guardh) - atop;
 			WriteBarRuns(out, addbars, ax, atop, abarh, style.ink);
 			if(style.showtext) {
-				out << Format(
-					"<text x=\"%.2f\" y=\"%.2f\" font-family=\"%s\" font-size=\"7.6\" "
-					"letter-spacing=\"1.0\" text-anchor=\"middle\" fill=\"%s\">%s</text>\n",
-					ax + addbars.GetCount() * 0.5, atop - 1.6, ~fontface, ~ink, ~addon);
+				out << XmlTag("text")
+				       ("x", Format("%.2f", ax + addbars.GetCount() * 0.5))
+				       ("y", Format("%.2f", atop - 1.6))
+				       ("font-family", fontface)
+				       ("font-size", "7.6")
+				       ("letter-spacing", "1.0")
+				       ("text-anchor", "middle")
+				       ("fill", ink)
+				       .Text(addon, CHARSET_UTF8)
+				    << '\n';
 			}
 		}
 	}
