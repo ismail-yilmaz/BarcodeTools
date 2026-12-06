@@ -1,3 +1,5 @@
+description "Anti-aliased raster, Draw, Image, and PNG renderer for Barcode\377";
+
 uses
 	Core,
 	Barcode,

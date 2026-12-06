@@ -1,3 +1,5 @@
+description "Headless 1D barcode encoder (EAN-13, ISBN, Code 128) and SVG generator\377";
+
 uses
 	Core;
 

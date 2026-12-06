@@ -266,38 +266,6 @@ String SvgColor(Color c)
 	return Format("#%02x%02x%02x", col.GetR(), col.GetG(), col.GetB());
 }
 
-String SvgFontFamily(const String& raw)
-{
-	Vector<String> out;
-	bool gen = false;
-
-	for(const String& p : Split(raw, ',')) {
-		String fn = TrimBoth(p);
-		if(fn.GetCount() >= 2 &&
-		   ((fn[0] == '\'' && fn.Last() == '\'') || (fn[0] == '"' && fn.Last() == '"')))
-			fn = TrimBoth(fn.Mid(1, fn.GetCount() - 2));
-
-		fn.Replace("'", "");
-		fn.Replace("\"", "");
-		if(fn.IsEmpty())
-			continue;
-
-		String low = ToLowerAscii(fn);
-		if(findarg(low, "serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui") >= 0) {
-			out.Add(low);
-			gen = true;
-		}
-		else
-			out.Add("\"" + fn + "\"");
-	}
-
-	if(out.IsEmpty())
-		return "monospace";
-	if(!gen)
-		out.Add("monospace");
-	return Join(out, ", ");
-}
-
 void WriteBarRuns(Stream& out, const Vector<byte>& mod, double xoff, double y, double h, Color ink)
 {
 	String fill = SvgColor(ink);
@@ -615,6 +583,41 @@ Sizef Barcode::GetModuleSize(const Style& style) const
 	return Sizef(w, h);
 }
 
+Vector<byte> Barcode::GetBars() const
+{
+	Vector<byte> bars;
+	if(!IsValid())
+		return bars;
+
+	if(symbology == Symbology::Code128) {
+		BuildCode128Bars(code, bars);
+		return bars;
+	}
+
+	Vector<byte> guard3, guard5, left, right, addbars;
+	BuildEan13Bars(code, addon, guard3, guard5, left, right, addbars);
+
+	auto Emit = [&](const Vector<byte>& v, byte flg) {
+		for(byte b : v)
+			bars.Add(b ? (1 | flg) : 0);
+	};
+
+	bars.Reserve(95 + (addbars.IsEmpty() ? 0 : 9 + addbars.GetCount()));
+	Emit(guard3, 2);
+	Emit(left, 0);
+	Emit(guard5, 2);
+	Emit(right, 0);
+	Emit(guard3, 2);
+
+	if(!addbars.IsEmpty()) {
+		for(int i = 0; i < 9; i++)
+			bars.Add(0);
+		Emit(addbars, 4);
+	}
+
+	return bars;
+}
+
 bool Barcode::WriteSvg(Stream& out, const Style& style) const
 {
 	if(!IsValid() || out.IsError())
@@ -634,13 +637,14 @@ bool Barcode::WriteSvg(Stream& out, const Style& style) const
 		pxh = (int)round(msz.cy * m);
 	}
 
-	out << XmlTag("svg")
-	       ("xmlns", "http://www.w3.org/2000/svg")
-	       ("width", pxw)
-	       ("height", pxh)
-	       ("viewBox", Format("0 0 %.2f %.2f", msz.cx, msz.cy))
-	       ("shape-rendering", "crispEdges").GetBegin()
-	    << '\n';
+	XmlTag svg("svg");
+	svg("xmlns", "http://www.w3.org/2000/svg")
+	   ("width", pxw)
+	   ("height", pxh)
+	   ("viewBox", Format("0 0 %.2f %.2f", msz.cx, msz.cy))
+	   ("shape-rendering", "crispEdges");
+
+	out << svg.GetBegin() << '\n';
 
 	if(!style.transparent && !IsNull(style.paper))
 		out << XmlTag("rect")
@@ -650,7 +654,8 @@ bool Barcode::WriteSvg(Stream& out, const Style& style) const
 		    << '\n';
 
 	String ink = SvgColor(style.ink);
-	String fontface = SvgFontFamily(style.fontface);
+	String ff = TrimBoth(style.fontface);
+	String fontface = ff.IsEmpty() ? String("monospace") : ff;
 
 	if(symbology == Symbology::Code128) {
 		Vector<byte> bars;
@@ -752,7 +757,7 @@ bool Barcode::WriteSvg(Stream& out, const Style& style) const
 		}
 	}
 
-	out << "</svg>\n";
+	out << svg.GetEnd() << '\n';
 	out.Flush();
 	return !out.IsError();
 }
@@ -761,20 +766,5 @@ String Barcode::ToSvg(const Style& style) const
 {
 	StringStream ss;
 	return WriteSvg(ss, style) ? ss.GetResult() : String::GetVoid();
-}
-
-String BarcodeToSvg(const String& data, Barcode::Symbology sym, const Barcode::Style& style,
-                    const String& addon)
-{
-	Barcode bc;
-	return bc.Encode(data, sym, addon) ? bc.ToSvg(style) : String::GetVoid();
-}
-
-String BarcodeToSvg(const String& data, int pixelsize, Barcode::Symbology sym,
-                    const Barcode::Style& style, const String& addon)
-{
-	Barcode::Style st = style;
-	st.pixelsize = pixelsize;
-	return BarcodeToSvg(data, sym, st, addon);
 }
 }

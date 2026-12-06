@@ -1,5 +1,5 @@
-#ifndef _BarcodeDraw_BarcodeDraw_h_
-#define _BarcodeDraw_BarcodeDraw_h_
+#ifndef _Upp_BarcodeDraw_h_
+#define _Upp_BarcodeDraw_h_
 
 #include <Barcode/Barcode.h>
 #include <Draw/Draw.h>

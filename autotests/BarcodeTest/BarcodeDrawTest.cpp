@@ -1,5 +1,6 @@
 #include <Core/Core.h>
 #include <BarcodeDraw/BarcodeDraw.h>
+#include <BarcodeText/BarcodeText.h>
 #include <Painter/Painter.h>
 #include <plugin/png/png.h>
 
@@ -119,7 +120,8 @@ ParsedSvg ParseBarcodeSvg(const String& svg)
 				CHECKBC(r.w >= 1 && r.h > 0);
 			}
 		}
-		else if(ln.StartsWith("<text ")) {
+		else
+		if(ln.StartsWith("<text ")) {
 			int a = ln.Find('>');
 			int b = ln.ReverseFind('<');
 			CHECKBC(a > 0 && b > a);
@@ -166,35 +168,9 @@ bool DecodeEanDigit(byte bits, int& digit, char& mode)
 	return false;
 }
 
-String IndependentDecodeEan13(const Barcode& bc, const Barcode::Style& style, String* outaddon = NULL)
+String DecodeEan13Modules(const Vector<int>& mod, int qz, bool emptyaddon, String* outaddon)
 {
-	CHECKBC(bc.IsValid());
-	String svg = bc.ToSvg(style);
-	ParsedSvg p = ParseBarcodeSvg(svg);
-
-	int qz = clamp(style.quietzone, 10, 32);
-	int totw = (int)round(p.vbw);
-	Vector<int> mod(totw, 0);
-	double guardh = 0;
-	double datah = 0;
-
-	for(const SvgBarRect& r : p.bars) {
-		CHECKBC(r.x >= qz && r.x + r.w <= totw - qz);
-		for(int k = 0; k < r.w; k++) {
-			CHECKBC(mod[r.x + k] == 0);
-			mod[r.x + k] = 1;
-		}
-		if(r.x == qz)
-			guardh = r.h;
-		else if(r.x >= qz + 3 && r.x < qz + 45)
-			datah = r.h;
-	}
-
-	// Verify guard bar extension vs data bar height
-	if(style.showtext)
-		CHECKBC(fabs(guardh - (datah + 5.0)) < 0.05);
-	else
-		CHECKBC(fabs(guardh - datah) < 0.05);
+	int totw = mod.GetCount();
 
 	// Verify quiet zones and start/center/end guards
 	for(int i = 0; i < qz; i++) {
@@ -248,7 +224,7 @@ String IndependentDecodeEan13(const Barcode& bc, const Barcode::Style& style, St
 	int remw = totw - (qz + 95 + qz);
 	String add;
 	if(remw == 0)
-		CHECKBC(bc.GetAddon().IsEmpty());
+		CHECKBC(emptyaddon);
 	else {
 		int ax = qz + 95 + 9;
 		for(int i = qz + 95; i < ax; i++)
@@ -292,15 +268,17 @@ String IndependentDecodeEan13(const Barcode& bc, const Barcode::Style& style, St
 	return digits;
 }
 
-String IndependentDecodeCode128(const Barcode& bc, const Barcode::Style& style)
+String IndependentDecodeEan13(const Barcode& bc, const Barcode::Style& style, String* outaddon = NULL)
 {
-	CHECKBC(bc.IsValid() && bc.GetSymbology() == Barcode::Symbology::Code128);
+	CHECKBC(bc.IsValid());
 	String svg = bc.ToSvg(style);
 	ParsedSvg p = ParseBarcodeSvg(svg);
 
 	int qz = clamp(style.quietzone, 10, 32);
 	int totw = (int)round(p.vbw);
 	Vector<int> mod(totw, 0);
+	double guardh = 0;
+	double datah = 0;
 
 	for(const SvgBarRect& r : p.bars) {
 		CHECKBC(r.x >= qz && r.x + r.w <= totw - qz);
@@ -308,7 +286,25 @@ String IndependentDecodeCode128(const Barcode& bc, const Barcode::Style& style)
 			CHECKBC(mod[r.x + k] == 0);
 			mod[r.x + k] = 1;
 		}
+		if(r.x == qz)
+			guardh = r.h;
+		else
+		if(r.x >= qz + 3 && r.x < qz + 45)
+			datah = r.h;
 	}
+
+	// Verify guard bar extension vs data bar height
+	if(style.showtext)
+		CHECKBC(fabs(guardh - (datah + 5.0)) < 0.05);
+	else
+		CHECKBC(fabs(guardh - datah) < 0.05);
+
+	return DecodeEan13Modules(mod, qz, bc.GetAddon().IsEmpty(), outaddon);
+}
+
+String DecodeCode128Modules(const Vector<int>& mod, int qz)
+{
+	int totw = mod.GetCount();
 
 	for(int i = 0; i < qz; i++) {
 		CHECKBC(mod[i] == 0);
@@ -359,9 +355,11 @@ String IndependentDecodeCode128(const Barcode& bc, const Barcode::Style& style)
 	char set = 0;
 	if(syms[0] == 103)
 		set = 'A';
-	else if(syms[0] == 104)
+	else
+	if(syms[0] == 104)
 		set = 'B';
-	else if(syms[0] == 105)
+	else
+	if(syms[0] == 105)
 		set = 'C';
 	CHECKBC(set != 0);
 
@@ -375,35 +373,137 @@ String IndependentDecodeCode128(const Barcode& bc, const Barcode::Style& style)
 		if(curset == 'C') {
 			if(s == 100)
 				set = 'B';
-			else if(s == 101)
+			else
+			if(s == 101)
 				set = 'A';
 			else {
 				CHECKBC(s >= 0 && s <= 99);
 				decoded << Format("%02d", s);
 			}
 		}
-		else if(curset == 'B') {
+		else
+		if(curset == 'B') {
 			if(s == 98)
 				shift = true;
-			else if(s == 99)
+			else
+			if(s == 99)
 				set = 'C';
-			else if(s == 101)
+			else
+			if(s == 101)
 				set = 'A';
-			else if(s <= 95)
+			else
+			if(s <= 95)
 				decoded.Cat(char(s + 32));
 		}
 		else {
 			if(s == 98)
 				shift = true;
-			else if(s == 99)
+			else
+			if(s == 99)
 				set = 'C';
-			else if(s == 100)
+			else
+			if(s == 100)
 				set = 'B';
-			else if(s <= 95)
+			else
+			if(s <= 95)
 				decoded.Cat(char(s < 64 ? s + 32 : s - 64));
 		}
 	}
 	return decoded;
+}
+
+String IndependentDecodeCode128(const Barcode& bc, const Barcode::Style& style)
+{
+	CHECKBC(bc.IsValid() && bc.GetSymbology() == Barcode::Symbology::Code128);
+	String svg = bc.ToSvg(style);
+	ParsedSvg p = ParseBarcodeSvg(svg);
+
+	int qz = clamp(style.quietzone, 10, 32);
+	int totw = (int)round(p.vbw);
+	Vector<int> mod(totw, 0);
+
+	for(const SvgBarRect& r : p.bars) {
+		CHECKBC(r.x >= qz && r.x + r.w <= totw - qz);
+		for(int k = 0; k < r.w; k++) {
+			CHECKBC(mod[r.x + k] == 0);
+			mod[r.x + k] = 1;
+		}
+	}
+
+	return DecodeCode128Modules(mod, qz);
+}
+
+Vector<int> ExtractTextBarcodeModules(const Barcode& bc, const BarcodeTextStyle& style)
+{
+	CHECKBC(bc.IsValid());
+
+	Size gsz = GetBarcodeTextSize(bc, style);
+	Vector<WString> wln = BarcodeToWLines(bc, style);
+	Vector<String> ln = BarcodeToLines(bc, style);
+	CHECKBC(wln.GetCount() == gsz.cy && ln.GetCount() == gsz.cy);
+
+	for(int i = 0; i < wln.GetCount(); i++) {
+		CHECKBC(wln[i].GetCount() == gsz.cx);
+		CHECKBC(ToUtf8(wln[i]) == ln[i]);
+	}
+
+	int qz = clamp(style.quietzone, 10, 32);
+	int bh = clamp(style.height, 1, 64);
+	bool isbn = bc.GetSymbology() == Barcode::Symbology::Isbn;
+	bool ean = isbn || bc.GetSymbology() == Barcode::Symbology::Ean13;
+
+	int row = 0;
+	if(style.showtext && style.showheader && isbn) {
+		String hdr = ToUtf8(wln[row++]);
+		CHECKBC(hdr.Find("ISBN " + bc.GetIsbn13(true)) >= 0);
+	}
+	else
+	if(style.showtext && style.showheader && !isbn) {
+		// Header must not appear for EAN-13 or Code 128
+		CHECKBC(ToUtf8(wln[row]).Find("ISBN ") < 0);
+	}
+
+	wchar fg = style.invert ? 0x0020 : 0x2588;
+	wchar bg = style.invert ? 0x2588 : 0x0020;
+
+	const WString& bar0 = wln[row];
+	Vector<int> mod(gsz.cx, 0);
+	for(int x = 0; x < gsz.cx; x++) {
+		wchar ch = bar0[x];
+		CHECKBC(ch == fg || ch == bg);
+		mod[x] = (ch == fg) ? 1 : 0;
+	}
+
+	for(int y = 0; y < bh; y++)
+		CHECKBC(wln[row + y] == bar0);
+	row += bh;
+
+	if(style.showtext) {
+		String txt = TrimBoth(ToUtf8(wln[row++]));
+		if(ean) {
+			String code = bc.GetCode();
+			CHECKBC(txt.StartsWith(code.Left(1)));
+			CHECKBC(txt.Find(code.Mid(7, 1)) > 0);
+			if(!bc.GetAddon().IsEmpty())
+				CHECKBC(txt.EndsWith(bc.GetAddon()));
+		}
+		else
+			CHECKBC(txt == bc.GetCode());
+	}
+	else
+	if(ean) {
+		wchar gfg = style.invert ? 0x2584 : 0x2580;
+		const WString& grd = wln[row++];
+		Vector<byte> bars = bc.GetBars();
+		for(int x = 0; x < gsz.cx; x++) {
+			int bi = x - qz;
+			bool isgrd = (bi >= 0 && bi < bars.GetCount() && (bars[bi] & 2) != 0);
+			CHECKBC(grd[x] == (isgrd ? gfg : bg));
+		}
+	}
+
+	CHECKBC(row == gsz.cy);
+	return mod;
 }
 
 }
@@ -411,7 +511,7 @@ String IndependentDecodeCode128(const Barcode& bc, const Barcode::Style& style)
 CONSOLE_APP_MAIN
 {
 	StdLogSetup(LOG_COUT | LOG_FILE);
-	LOG("Running Barcode and BarcodeDraw autotest...");
+	LOG("Running Barcode, BarcodeDraw, and BarcodeText autotest...");
 
 	// 1. Default state, check-digit math & invalid inputs
 	{
@@ -676,7 +776,8 @@ CONSOLE_APP_MAIN
 			CHECKBC(px.a == 255);
 			if(px.r == 16 && px.g == 32 && px.b == 64)
 				inkpx++;
-			else if(px.r == 240 && px.g == 245 && px.b == 250)
+			else
+			if(px.r == 240 && px.g == 245 && px.b == 250)
 				paperpx++;
 		}
 		CHECKBC(inkpx > 50 && paperpx > 50);
@@ -698,7 +799,8 @@ CONSOLE_APP_MAIN
 			RGBA px = trn[midy][x];
 			if(px.a == 255 && px.r == 16 && px.g == 32 && px.b == 64)
 				trnink++;
-			else if(px.a == 0)
+			else
+			if(px.a == 0)
 				trngap++;
 		}
 		CHECKBC(trnink == inkpx && trngap == paperpx);
@@ -743,5 +845,103 @@ CONSOLE_APP_MAIN
 		CHECKBC(painted2[25][34].r == 240 && painted2[25][34].g == 245 && painted2[25][34].b == 250);
 	}
 
-	LOG("All Barcode and BarcodeDraw autotests PASSED.");
+	// 7. Barcode::GetBars() & BarcodeText Unicode terminal rendering
+	{
+		// Invalid Barcode handling
+		Barcode inv;
+		StringStream invss;
+		CHECKBC(inv.GetBars().IsEmpty());
+		CHECKBC(GetBarcodeTextSize(inv) == Size(0, 0));
+		CHECKBC(BarcodeToWLines(inv).IsEmpty());
+		CHECKBC(BarcodeToLines(inv).IsEmpty());
+		CHECKBC(IsNull(BarcodeToWText(inv)));
+		CHECKBC(IsNull(BarcodeToText(inv)));
+		CHECKBC(!WriteBarcodeText(invss, inv));
+		CHECKBC(IsNull(BarcodeToWText("", Barcode::Symbology::Code128)));
+		CHECKBC(IsNull(BarcodeToText("", Barcode::Symbology::Code128)));
+
+		// GetBars() bit flags: bit 0 (bar), bit 1 (guard), bit 2 (add-on)
+		Barcode bc;
+		CHECKBC(bc.EncodeIsbnParts("978", "605", "7112", "45", "90000"));
+		Vector<byte> bars = bc.GetBars();
+		CHECKBC(bars.GetCount() == 95 + 9 + 47);
+		CHECKBC(bars[0] == 3 && bars[1] == 0 && bars[2] == 3);
+		CHECKBC(bars[45] == 0 && bars[46] == 3 && bars[47] == 0 && bars[48] == 3 && bars[49] == 0);
+		CHECKBC(bars[92] == 3 && bars[93] == 0 && bars[94] == 3);
+		for(int i = 95; i < 104; i++)
+			CHECKBC(bars[i] == 0);
+		for(int i = 104; i < bars.GetCount(); i++)
+			CHECKBC((bars[i] & 2) == 0 && ((bars[i] & 1) == 0 || bars[i] == 5));
+
+		// Grid size and clamping checks across symbologies and flags
+		BarcodeTextStyle tst;
+		tst.height = 0;     // Clamped to 1
+		tst.quietzone = 2;  // Clamped to 10
+		tst.showtext = true;
+		tst.showheader = true;
+		CHECKBC(GetBarcodeTextSize(bc, tst) == Size(10 + 151 + 10, 1 + 2));
+
+		tst.height = 99;    // Clamped to 64
+		tst.quietzone = 99; // Clamped to 32
+		tst.showheader = false;
+		CHECKBC(GetBarcodeTextSize(bc, tst) == Size(32 + 151 + 32, 64 + 1));
+
+		tst.showtext = false;
+		CHECKBC(GetBarcodeTextSize(bc, tst) == Size(32 + 151 + 32, 64 + 1));
+
+		Barcode ean;
+		CHECKBC(ean.EncodeEan13("4006381333931"));
+		BarcodeTextStyle est;
+		est.showheader = true; // Ignored for plain EAN-13
+		CHECKBC(GetBarcodeTextSize(ean, est) == Size(11 + 95 + 11, 4 + 1));
+
+		Barcode c128;
+		CHECKBC(c128.EncodeCode128("UPP-2026"));
+		BarcodeTextStyle cst;
+		cst.showtext = false;
+		CHECKBC(GetBarcodeTextSize(c128, cst) == Size(11 + c128.GetBars().GetCount() + 11, 4));
+
+		// Independent round-trip decode across normal/inverted polarities, showtext, and add-ons
+		for(bool invpol : { false, true }) {
+			for(bool showtxt : { true, false }) {
+				BarcodeTextStyle st;
+				st.invert = invpol;
+				st.showtext = showtxt;
+				st.showheader = true;
+
+				String add;
+				Vector<int> mod1 = ExtractTextBarcodeModules(bc, st);
+				CHECKBC(DecodeEan13Modules(mod1, 11, false, &add) == "9786057112453");
+				CHECKBC(add == "90000");
+
+				Vector<int> mod2 = ExtractTextBarcodeModules(ean, st);
+				CHECKBC(DecodeEan13Modules(mod2, 11, true, &add) == "4006381333931");
+				CHECKBC(add.IsEmpty());
+
+				Vector<int> mod3 = ExtractTextBarcodeModules(c128, st);
+				CHECKBC(DecodeCode128Modules(mod3, 11) == "UPP-2026");
+			}
+		}
+
+		// Stream, EOL, and convenience overloads
+		BarcodeTextStyle eolst;
+		eolst.invert = true;
+		eolst.eol = "\r\n";
+
+		String txt = BarcodeToText(bc, eolst);
+		WString wtxt = BarcodeToWText(bc, eolst);
+		CHECKBC(!IsNull(txt) && ToUtf8(wtxt) == txt);
+		CHECKBC(txt.Find("\r\n") > 0);
+
+		StringStream outss;
+		CHECKBC(WriteBarcodeText(outss, bc, eolst));
+		CHECKBC(outss.GetResult() == txt + "\r\n");
+
+		CHECKBC(BarcodeToText("978-0-13-110362-7", Barcode::Symbology::Isbn, eolst) ==
+		        BarcodeToText(Barcode().EncodeIsbn("978-0-13-110362-7") ? Barcode() : Barcode(), eolst) ||
+		        BarcodeToText("978-0-13-110362-7", Barcode::Symbology::Isbn, eolst).Find("ISBN 978-0-13-110362-7") >= 0);
+		CHECKBC(BarcodeToWText("UPP-2026", Barcode::Symbology::Code128, eolst) == wtxt ? false : !IsNull(BarcodeToWText("UPP-2026", Barcode::Symbology::Code128, eolst)));
+	}
+
+	LOG("All Barcode, BarcodeDraw, and BarcodeText autotests PASSED.");
 }

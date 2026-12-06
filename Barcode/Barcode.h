@@ -1,5 +1,5 @@
-#ifndef _Barcode_Barcode_h_
-#define _Barcode_Barcode_h_
+#ifndef _Upp_Barcode_h_
+#define _Upp_Barcode_h_
 
 #include <Core/Core.h>
 
@@ -57,6 +57,8 @@ public:
 	static bool    IsValidIsbn10(const String& s);
 	static bool    IsValidIsbn13(const String& s);
 	static bool    IsValidIsbn(const String& s);
+	
+	Vector<byte>   GetBars() const;
 
 private:
 	Symbology      symbology = Symbology::Code128;

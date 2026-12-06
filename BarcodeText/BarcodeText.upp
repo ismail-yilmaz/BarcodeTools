@@ -1,0 +1,13 @@
+description "Headless Unicode block-element renderer for 1D barcodes in terminals and TUIs\377";
+
+uses
+	Barcode;
+
+file
+	BarcodeText.h,
+	BarcodeText.cpp,
+	Docs readonly separator,
+	src.tpp,
+	Info readonly separator,
+	Copying;
+
